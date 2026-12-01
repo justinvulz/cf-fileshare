@@ -1,6 +1,7 @@
 import { deleteFile, getFile, headFile, putFile } from './api/files';
 import { createFolder, deleteFolder } from './api/folders';
 import { listFolder } from './api/list';
+import { abortUpload, completeUpload, createUpload, uploadPart } from './api/multipart';
 import { cleanup } from './expiry';
 import { type ApiContext, error, HttpError, json, toErrorResponse, userEmail } from './http';
 import { decodePath, validateFileKey, validateFolderKey } from './keys';
@@ -25,22 +26,29 @@ export async function handle(request: Request, env: Env, exec: ExecutionContext,
 	}
 }
 
-type RouteName = 'list' | 'whoami' | 'file' | 'folder';
-
 /** Methods each route answers; anything else is 405. */
-const ALLOWED: Record<RouteName, string[]> = {
+const ALLOWED = {
 	list: ['GET'],
 	whoami: ['GET'],
 	file: ['GET', 'HEAD', 'PUT', 'DELETE'],
 	folder: ['POST', 'DELETE'],
-};
+	'mpu/create': ['POST'],
+	'mpu/part': ['PUT'],
+	'mpu/complete': ['POST'],
+	'mpu/abort': ['POST'],
+} as const satisfies Record<string, readonly string[]>;
+
+type RouteName = keyof typeof ALLOWED;
+
+/** Routes whose whole path is fixed: /api/<name>. */
+const EXACT = new Set<RouteName>(['list', 'whoami', 'mpu/create', 'mpu/part', 'mpu/complete', 'mpu/abort']);
 
 const WRITE_METHODS = new Set(['PUT', 'POST', 'DELETE']);
 
 /** Split an API path into its route and the (still percent-encoded) key after it. */
 function matchRoute(pathname: string): { name: RouteName; rest: string } | null {
-	if (pathname === '/api/list') return { name: 'list', rest: '' };
-	if (pathname === '/api/whoami') return { name: 'whoami', rest: '' };
+	const exact = pathname.slice('/api/'.length) as RouteName;
+	if (pathname.startsWith('/api/') && EXACT.has(exact)) return { name: exact, rest: '' };
 	if (pathname.startsWith('/api/file/')) return { name: 'file', rest: pathname.slice('/api/file/'.length) };
 	if (pathname.startsWith('/api/folder/')) return { name: 'folder', rest: pathname.slice('/api/folder/'.length) };
 	return null;
@@ -78,6 +86,14 @@ async function route(c: ApiContext): Promise<Response> {
 			return createFolder(env, validateFolderKey(decodePath(rest)));
 		case 'DELETE folder':
 			return deleteFolder(env, validateFolderKey(decodePath(rest)));
+		case 'POST mpu/create':
+			return createUpload(c);
+		case 'PUT mpu/part':
+			return uploadPart(c);
+		case 'POST mpu/complete':
+			return completeUpload(c);
+		case 'POST mpu/abort':
+			return abortUpload(c);
 		default:
 			return error('method_not_allowed', `${method} is not allowed here`, { Allow: ALLOWED[name].join(', ') });
 	}

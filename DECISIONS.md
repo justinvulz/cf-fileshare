@@ -56,3 +56,13 @@ Choices made where SPEC.md was silent or out of date, newest milestone last.
 - **Stale cleanup cursor.** If R2 rejects the saved cursor, cleanup logs it and restarts from the beginning within the same run, instead of failing every hour.
 - **Cursor object.** It is written only when a run stops early, and deleted only when a run finishes after having started from a saved cursor. It has no `expiresAt`, so cleanup never deletes it as expired.
 - **Background-delete race.** Between a GET seeing an expired file and its `waitUntil` delete, a new upload to the same key could be deleted. The window is a few milliseconds and R2 has no conditional delete; accepted.
+
+## Milestone 4 — Multipart
+
+- **Status codes.** `create` → 201 `{ key, uploadId }`, `part` → 200 `{ partNumber, etag }`, `complete` → 201 with the file object (same as a single `PUT`), `abort` → 204.
+- **Request fields.** `key` in JSON or the query string is already decoded and goes straight to `validateFileKey`. A missing or non-string `key` is `invalid_request`; a malformed one is `invalid_path`. `ttl` may be a number or a string (`24` or `"24"`), and `null`, `0` and `""` mean never; it then goes through the same `parseTtl` as `PUT`. `overwrite` accepts `true`, `1` or `"1"`.
+- **`contentType` / `originalName`.** Optional. `contentType` must be printable ASCII, at most 255 characters, otherwise `invalid_request` (a bad value could otherwise break the stored header). `originalName` defaults to the key's last segment; it must be at most 1,024 bytes with no control characters.
+- **Part bodies** follow the single-`PUT` rules: `Content-Length` is required and over 100 MiB is 413. The part streams straight to R2.
+- **`partNumber`** must be a whole number from 1 to 10,000, as digits in the query string or a JSON number in `complete`. `complete` sorts parts by number, since R2 needs ascending order and parallel uploads finish out of order, and rejects a repeated part number.
+- **R2 errors** from `uploadPart`/`complete`/`abort` (unknown `uploadId`, wrong ETag, a non-final part under 5 MiB) become 400 `invalid_request`. The message includes R2's text, which is useful when debugging the UI and contains no stack trace.
+- **409 is checked only at `create`**, as the spec says. A file written to the same key while a multipart upload is in flight is replaced when it completes.

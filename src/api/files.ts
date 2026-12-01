@@ -37,8 +37,9 @@ export function uploadMetadata(
 	key: string,
 	contentType: string | null | undefined,
 	expiresAt: string | undefined,
+	originalName = baseName(key),
 ): { httpMetadata: R2HTTPMetadata; customMetadata: Record<string, string> } {
-	const customMetadata: Record<string, string> = { uploadedBy: userEmail(request) ?? 'unknown', originalName: baseName(key) };
+	const customMetadata: Record<string, string> = { uploadedBy: userEmail(request) ?? 'unknown', originalName };
 	if (expiresAt !== undefined) customMetadata.expiresAt = expiresAt;
 	return { httpMetadata: { contentType: contentType || DEFAULT_CONTENT_TYPE }, customMetadata };
 }
@@ -158,20 +159,27 @@ export async function headFile(c: ApiContext, key: string): Promise<Response> {
 
 // --- Upload / delete ------------------------------------------------------------------------
 
+/**
+ * R2 needs a body of known length, and Cloudflare caps a single request at 100 MB.
+ * Applies to single PUTs and to each multipart part.
+ */
+export function requireBodyLength(request: Request): number {
+	const header = request.headers.get('Content-Length');
+	const length = Number(header);
+	if (header === null || header.trim() === '' || !Number.isSafeInteger(length) || length < 0) {
+		throw new HttpError('invalid_request', 'Content-Length header is required');
+	}
+	if (length > MAX_SINGLE_PUT_BYTES) {
+		throw new HttpError('too_large', 'Request bodies over 100 MB are not accepted; upload large files in parts (/api/mpu)');
+	}
+	return length;
+}
+
 export async function putFile(c: ApiContext, key: string): Promise<Response> {
 	const { request, env, url, now } = c;
 	const expiresAt = expiryFor(env, url.searchParams.get('ttl'), now);
 	const overwrite = url.searchParams.get('overwrite') === '1';
-
-	// R2 needs a body of known length, and Cloudflare caps single requests; larger files use multipart.
-	const lengthHeader = request.headers.get('Content-Length');
-	const length = Number(lengthHeader);
-	if (lengthHeader === null || lengthHeader.trim() === '' || !Number.isSafeInteger(length) || length < 0) {
-		throw new HttpError('invalid_request', 'Content-Length header is required');
-	}
-	if (length > MAX_SINGLE_PUT_BYTES) {
-		throw new HttpError('too_large', 'Files over 100 MB must be uploaded with multipart (/api/mpu)');
-	}
+	requireBodyLength(request);
 
 	await assertCanWrite(env, key, overwrite, now);
 
