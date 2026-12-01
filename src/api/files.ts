@@ -1,4 +1,5 @@
-import { HttpError, json, userEmail } from '../http';
+import { expiresAtFrom, isExpired, maxTtlHours, parseTtl } from '../expiry';
+import { type ApiContext, HttpError, json, userEmail } from '../http';
 import { baseName } from '../keys';
 
 /** Cloudflare rejects larger request bodies on Free and Pro plans; bigger files go through multipart. */
@@ -30,22 +31,34 @@ export function fileInfo(obj: R2Object): FileInfo {
 	};
 }
 
-/** Metadata stored on every upload (SPEC section 4); the expiry field is added by the caller. */
+/** Metadata stored on every upload (SPEC section 4). Replacing a file replaces all of it, expiry included. */
 export function uploadMetadata(
 	request: Request,
 	key: string,
 	contentType: string | null | undefined,
+	expiresAt: string | undefined,
 ): { httpMetadata: R2HTTPMetadata; customMetadata: Record<string, string> } {
-	return {
-		httpMetadata: { contentType: contentType || DEFAULT_CONTENT_TYPE },
-		customMetadata: { uploadedBy: userEmail(request) ?? 'unknown', originalName: baseName(key) },
-	};
+	const customMetadata: Record<string, string> = { uploadedBy: userEmail(request) ?? 'unknown', originalName: baseName(key) };
+	if (expiresAt !== undefined) customMetadata.expiresAt = expiresAt;
+	return { httpMetadata: { contentType: contentType || DEFAULT_CONTENT_TYPE }, customMetadata };
 }
 
-/** Throw 409 unless overwriting was asked for or nothing is stored at `key`. */
-export async function assertCanWrite(env: Env, key: string, overwrite: boolean): Promise<void> {
+/** Validate `ttl` against MAX_TTL_HOURS and turn it into the expiresAt value; the clock starts now. */
+export function expiryFor(env: Env, rawTtl: string | null, now: number): string | undefined {
+	return expiresAtFrom(parseTtl(rawTtl, maxTtlHours(env)), now);
+}
+
+/** Throw 409 unless overwriting was asked for or nothing live is stored at `key` (expired files don't count). */
+export async function assertCanWrite(env: Env, key: string, overwrite: boolean, now: number): Promise<void> {
 	if (overwrite) return;
-	if (await env.BUCKET.head(key)) throw new HttpError('exists', `"${baseName(key)}" already exists`);
+	const existing = await env.BUCKET.head(key);
+	if (existing && !isExpired(existing.customMetadata, now)) throw new HttpError('exists', `"${baseName(key)}" already exists`);
+}
+
+/** An expired file answers 410 and is deleted in the background (SPEC section 6, layer 1). */
+function expired(c: ApiContext, key: string): never {
+	c.exec.waitUntil(c.env.BUCKET.delete(key));
+	throw new HttpError('expired', `"${baseName(key)}" has expired`);
 }
 
 // --- Download -------------------------------------------------------------------------------
@@ -85,7 +98,12 @@ function fileHeaders(obj: R2Object, wantInline: boolean): Headers {
 	});
 }
 
-export async function getFile(request: Request, env: Env, key: string, wantInline: boolean): Promise<Response> {
+function wantsInline(c: ApiContext): boolean {
+	return c.url.searchParams.get('inline') === '1';
+}
+
+export async function getFile(c: ApiContext, key: string): Promise<Response> {
+	const { request, env } = c;
 	let obj: R2ObjectBody | R2Object | null;
 	try {
 		obj = await env.BUCKET.get(key, { range: request.headers, onlyIf: request.headers });
@@ -98,7 +116,9 @@ export async function getFile(request: Request, env: Env, key: string, wantInlin
 	}
 	if (obj === null) throw new HttpError('not_found', `"${baseName(key)}" does not exist`);
 
-	const headers = fileHeaders(obj, wantInline);
+	if (isExpired(obj.customMetadata, c.now)) expired(c, key);
+
+	const headers = fileHeaders(obj, wantsInline(c));
 
 	if (!('body' in obj)) {
 		// A precondition failed. If-Match / If-Unmodified-Since → 412, otherwise a revalidation hit → 304.
@@ -129,15 +149,18 @@ function servedRange(range: R2Range | undefined, size: number): { offset: number
 	return { offset, length: Math.min(r.length ?? size - offset, size - offset) };
 }
 
-export async function headFile(env: Env, key: string, wantInline: boolean): Promise<Response> {
-	const obj = await env.BUCKET.head(key);
+export async function headFile(c: ApiContext, key: string): Promise<Response> {
+	const obj = await c.env.BUCKET.head(key);
 	if (obj === null) throw new HttpError('not_found', `"${baseName(key)}" does not exist`);
-	return new Response(null, { status: 200, headers: fileHeaders(obj, wantInline) });
+	if (isExpired(obj.customMetadata, c.now)) expired(c, key);
+	return new Response(null, { status: 200, headers: fileHeaders(obj, wantsInline(c)) });
 }
 
 // --- Upload / delete ------------------------------------------------------------------------
 
-export async function putFile(request: Request, env: Env, key: string, url: URL): Promise<Response> {
+export async function putFile(c: ApiContext, key: string): Promise<Response> {
+	const { request, env, url, now } = c;
+	const expiresAt = expiryFor(env, url.searchParams.get('ttl'), now);
 	const overwrite = url.searchParams.get('overwrite') === '1';
 
 	// R2 needs a body of known length, and Cloudflare caps single requests; larger files use multipart.
@@ -150,10 +173,11 @@ export async function putFile(request: Request, env: Env, key: string, url: URL)
 		throw new HttpError('too_large', 'Files over 100 MB must be uploaded with multipart (/api/mpu)');
 	}
 
-	await assertCanWrite(env, key, overwrite);
+	await assertCanWrite(env, key, overwrite, now);
 
 	// Stream straight through; the body is never buffered in the Worker.
-	const obj = await env.BUCKET.put(key, request.body, uploadMetadata(request, key, request.headers.get('Content-Type')));
+	const metadata = uploadMetadata(request, key, request.headers.get('Content-Type'), expiresAt);
+	const obj = await env.BUCKET.put(key, request.body, metadata);
 	return json(fileInfo(obj), 201);
 }
 

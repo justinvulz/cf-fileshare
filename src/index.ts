@@ -1,18 +1,29 @@
 import { deleteFile, getFile, headFile, putFile } from './api/files';
 import { createFolder, deleteFolder } from './api/folders';
 import { listFolder } from './api/list';
-import { error, HttpError, json, toErrorResponse, userEmail } from './http';
+import { cleanup } from './expiry';
+import { type ApiContext, error, HttpError, json, toErrorResponse, userEmail } from './http';
 import { decodePath, validateFileKey, validateFolderKey } from './keys';
 
 export default {
-	async fetch(request, env, ctx): Promise<Response> {
-		try {
-			return await route(request, env, ctx);
-		} catch (err) {
-			return toErrorResponse(err);
-		}
+	fetch(request, env, ctx): Promise<Response> {
+		return handle(request, env, ctx);
+	},
+
+	/** Hourly cron (SPEC section 6, layer 2). */
+	async scheduled(_controller, env, _ctx): Promise<void> {
+		await cleanup(env);
 	},
 } satisfies ExportedHandler<Env>;
+
+/** The fetch handler with an injectable clock; tests call it directly to move `now`. */
+export async function handle(request: Request, env: Env, exec: ExecutionContext, now = Date.now()): Promise<Response> {
+	try {
+		return await route({ request, env, exec, url: new URL(request.url), now });
+	} catch (err) {
+		return toErrorResponse(err);
+	}
+}
 
 type RouteName = 'list' | 'whoami' | 'file' | 'folder';
 
@@ -35,9 +46,9 @@ function matchRoute(pathname: string): { name: RouteName; rest: string } | null 
 	return null;
 }
 
-async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+async function route(c: ApiContext): Promise<Response> {
 	// TODO(access-jwt): validate the Cf-Access-Jwt-Assertion header here (out of scope for v1, SPEC section 9).
-	const url = new URL(request.url);
+	const { request, env, url } = c;
 	const method = request.method;
 
 	// No cross-site writes (SPEC section 9). Browsers always send Sec-Fetch-Site; curl and tests don't.
@@ -49,19 +60,18 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
 	const match = matchRoute(url.pathname);
 	if (match === null) return error('not_found', `No route for ${method} ${url.pathname}`);
 	const { name, rest } = match;
-	const inline = url.searchParams.get('inline') === '1';
 
 	switch (`${method} ${name}`) {
 		case 'GET list':
-			return listFolder(env, url);
+			return listFolder(c);
 		case 'GET whoami':
 			return json({ email: userEmail(request) });
 		case 'GET file':
-			return getFile(request, env, validateFileKey(decodePath(rest)), inline);
+			return getFile(c, validateFileKey(decodePath(rest)));
 		case 'HEAD file':
-			return headFile(env, validateFileKey(decodePath(rest)), inline);
+			return headFile(c, validateFileKey(decodePath(rest)));
 		case 'PUT file':
-			return putFile(request, env, validateFileKey(decodePath(rest)), url);
+			return putFile(c, validateFileKey(decodePath(rest)));
 		case 'DELETE file':
 			return deleteFile(env, validateFileKey(decodePath(rest)));
 		case 'POST folder':

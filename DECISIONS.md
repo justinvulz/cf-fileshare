@@ -44,3 +44,15 @@ Choices made where SPEC.md was silent or out of date, newest milestone last.
 - **Inline allow-list** compares the media type without parameters, case-insensitively (`Text/Plain; charset=utf-8` counts as `text/plain`).
 - **Folder create is idempotent**: 201 with `{ key, name }` even if the folder exists or has contents.
 - **Folder delete count** includes folder marker objects (`{ deleted }` is the number of R2 objects removed).
+
+## Milestone 3 — Expiry
+
+- **`lifecycle.json` is the spec's JSON, unchanged.** Checked against Wrangler 4.170: `lifecycle set --file` passes `rules` straight to the API. Its own `lifecycle add` builds the same field names (`deleteObjectsTransition` / `abortMultipartUploadsTransition`, `condition: { type: "Age", maxAge: <seconds> }`). Not applied: that needs the owner's account.
+- **Injected clock.** `src/index.ts` exports `handle(request, env, exec, now = Date.now())`; `fetch` calls it. Handlers receive an `ApiContext` holding `now`, read once per request. Tests call `handle()` with a chosen `now`; `cleanup(env, now)` works the same way.
+- **`ttl` parsing.** Digits only, so `+1`, `1e2`, ` 1` and `0x10` are `invalid_ttl`. Absent, empty (`?ttl=`) and `0` all mean "never". `MAX_TTL_HOURS` falls back to 720 if it is missing or not a positive integer.
+- **Malformed `expiresAt`** metadata (not a number) is treated as "never expires", so a bad value can't make a file vanish.
+- **Expired files on GET and HEAD** answer 410 and are deleted via `waitUntil`. HEAD does this too, so it matches GET. The 410 check runs before Range/conditional handling, so an expired file never answers 206/304/412.
+- **Cleanup options.** `cleanup(env, now, { maxPages = 20, pageSize = 1000 })`: the optional third argument lets tests use small pages. The cron always uses the defaults.
+- **Stale cleanup cursor.** If R2 rejects the saved cursor, cleanup logs it and restarts from the beginning within the same run, instead of failing every hour.
+- **Cursor object.** It is written only when a run stops early, and deleted only when a run finishes after having started from a saved cursor. It has no `expiresAt`, so cleanup never deletes it as expired.
+- **Background-delete race.** Between a GET seeing an expired file and its `waitUntil` delete, a new upload to the same key could be deleted. The window is a few milliseconds and R2 has no conditional delete; accepted.
