@@ -1,0 +1,5 @@
+# Security headers for the UI (SPEC section 9). Applies to static assets only; /api/* responses
+# come from the Worker and set their own headers.
+/*
+  Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'
+  Referrer-Policy: same-origin

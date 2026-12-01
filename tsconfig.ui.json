@@ -1,0 +1,16 @@
+{
+	// Type-checks the browser code in public/ (plain JS with JSDoc, no build step).
+	"compilerOptions": {
+		"target": "es2022",
+		"lib": ["es2024", "dom", "dom.iterable"],
+		"module": "es2022",
+		"moduleResolution": "Bundler",
+		"allowJs": true,
+		"checkJs": true,
+		"noEmit": true,
+		"strict": true,
+		"skipLibCheck": true,
+		"types": []
+	},
+	"include": ["public/**/*.js"]
+}
