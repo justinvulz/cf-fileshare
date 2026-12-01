@@ -4,7 +4,7 @@ Choices made where SPEC.md was silent or out of date, newest milestone last.
 
 ## Owner action required
 
-- **Custom domain.** `wrangler.jsonc` routes to the placeholder `files.example.com`. Change it to your real hostname before `npx wrangler deploy`.
+- **Custom domain.** The spec shipped the placeholder `files.example.com`; `wrangler.jsonc` now routes to `share.vulzc.net`. Enable Cloudflare Access on the Worker before deploying with this route.
 
 ## Milestone 1 — Scaffold
 
