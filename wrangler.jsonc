@@ -1,0 +1,13 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "fileshare",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-01",
+	"workers_dev": false,
+	"preview_urls": false,
+	"routes": [{ "pattern": "files.example.com", "custom_domain": true }],
+	"assets": { "directory": "./public" },
+	"r2_buckets": [{ "binding": "BUCKET", "bucket_name": "fileshare" }],
+	"triggers": { "crons": ["0 * * * *"] },
+	"vars": { "MAX_TTL_HOURS": "720" }
+}
