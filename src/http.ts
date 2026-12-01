@@ -34,6 +34,15 @@ export class HttpError extends Error {
 	}
 }
 
+/** Everything a route handler needs. `now` comes from Date.now() once per request; tests inject it. */
+export interface ApiContext {
+	request: Request;
+	env: Env;
+	exec: ExecutionContext;
+	url: URL;
+	now: number;
+}
+
 /** Set by Cloudflare Access on every request it lets through. */
 export const ACCESS_EMAIL_HEADER = 'Cf-Access-Authenticated-User-Email';
 
