@@ -3,10 +3,66 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="color-scheme" content="light dark" />
 		<title>FileShare</title>
+		<link rel="icon" href="data:," />
+		<link rel="stylesheet" href="/styles.css" />
+		<script type="module" src="/app.js"></script>
 	</head>
 	<body>
-		<!-- Placeholder until milestone 5 builds the UI (SPEC section 8). -->
-		<h1>FileShare</h1>
+		<header class="app-header">
+			<h1>FileShare</h1>
+			<span id="user" class="user" hidden></span>
+		</header>
+
+		<main id="main">
+			<nav aria-label="Folder path">
+				<ol id="breadcrumbs" class="breadcrumbs"></ol>
+			</nav>
+
+			<div class="toolbar" role="toolbar" aria-label="File actions">
+				<button type="button" id="upload-button" class="primary">Upload</button>
+				<input type="file" id="file-input" multiple hidden />
+				<label class="expires">
+					Expires
+					<select id="expires"></select>
+				</label>
+				<button type="button" id="new-folder-button">New folder</button>
+			</div>
+
+			<p id="tmp-note" class="note" hidden>Files in this folder are removed after 30 days, whatever the Expires setting.</p>
+
+			<div id="banner" class="banner" role="alert" hidden>
+				<span id="banner-text"></span>
+				<button type="button" id="banner-close" class="icon" aria-label="Dismiss message">×</button>
+			</div>
+
+			<section id="drop-zone" class="drop-zone" aria-label="Files">
+				<table class="files">
+					<caption class="visually-hidden">Contents of the current folder</caption>
+					<thead>
+						<tr>
+							<th scope="col">Name</th>
+							<th scope="col" class="num">Size</th>
+							<th scope="col" class="wide">Uploaded</th>
+							<th scope="col" class="wide">Expires</th>
+							<th scope="col"><span class="visually-hidden">Actions</span></th>
+						</tr>
+					</thead>
+					<tbody id="rows"></tbody>
+				</table>
+				<p id="empty" class="empty" hidden>This folder is empty. Drop files here or use Upload.</p>
+				<p id="loading" class="empty" hidden>Loading…</p>
+				<div class="more">
+					<button type="button" id="load-more" hidden>Load more</button>
+				</div>
+				<div class="drop-hint" aria-hidden="true">Drop files to upload</div>
+			</section>
+
+			<section id="uploads" class="uploads" aria-label="Uploads" hidden>
+				<h2>Uploads</h2>
+				<ul id="upload-list" aria-live="polite"></ul>
+			</section>
+		</main>
 	</body>
 </html>

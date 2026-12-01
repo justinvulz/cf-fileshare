@@ -13,7 +13,7 @@ Choices made where SPEC.md was silent or out of date, newest milestone last.
 - **Test package renamed.** `@cloudflare/vitest-pool-workers` is deprecated ("renamed to `@cloudflare/vitest-plugin`"). We use `@cloudflare/vitest-plugin` 1.x with Vitest 5, as C3 now generates. It is configured as a Vite plugin (`cloudflareTest()` in `vitest.config.mts`) that reads `wrangler.jsonc`.
 - **`npm test` runs once.** `test` is `vitest run`, so it exits for the milestone gate; `test:watch` keeps watch mode.
 - **Type-checking tests.** The root `tsconfig.json` (what `npx tsc --noEmit` checks) excludes `test/`, as C3 generates it. `npm run typecheck` checks both `src/` and `test/`.
-- **Placeholder `public/index.html`.** Wrangler refuses to start if the `assets.directory` does not exist, so a stub page stands in until milestone 5.
+- **Placeholder `public/index.html`.** Wrangler refuses to start if the `assets.directory` does not exist, so a stub page stood in until milestone 5 replaced it.
 - **Static assets in tests.** `SELF.fetch` in the Vitest pool reaches the Worker directly, not the assets layer, so asset serving is checked with `wrangler dev`, not unit tests.
 - **Error helpers.** Each error code maps to exactly one status (SPEC section 5), so `error(code, message)` derives the status. Handlers throw `HttpError`; the router converts it. Unknown errors are logged with `console.error` and returned as a generic 500 `internal`.
 
@@ -66,3 +66,20 @@ Choices made where SPEC.md was silent or out of date, newest milestone last.
 - **`partNumber`** must be a whole number from 1 to 10,000, as digits in the query string or a JSON number in `complete`. `complete` sorts parts by number, since R2 needs ascending order and parallel uploads finish out of order, and rejects a repeated part number.
 - **R2 errors** from `uploadPart`/`complete`/`abort` (unknown `uploadId`, wrong ETag, a non-final part under 5 MiB) become 400 `invalid_request`. The message includes R2's text, which is useful when debugging the UI and contains no stack trace.
 - **409 is checked only at `create`**, as the spec says. A file written to the same key while a multipart upload is in flight is replaced when it completes.
+
+## Milestone 5 — UI and docs
+
+- **`lib.js` + `app.js`.** Everything that doesn't touch the DOM (formatting, hash routing, the single-PUT/multipart uploader with its retries and abort, folder counting) is in `public/lib.js`, behind a small `send()` transport. The browser's `send()` uses `XMLHttpRequest` for upload progress. `test/ui-lib.test.ts` runs the same code against the real Worker with a `fetch`-based `send()`. `public/app.js` handles only the DOM.
+- **Type-checked JS.** `public/*.js` is plain JavaScript (no build step) with `// @ts-check` and JSDoc. `tsconfig.ui.json` checks it with the DOM types, and `npm run typecheck` includes it.
+- **Size units** are 1,024-based and labelled KB / MB / GB. Thresholds: single PUT below 50 MiB, 20 MiB parts, 5 GiB maximum file size (checked before anything is sent).
+- **Retries.** A part is retried (1 s, 2 s, 4 s) after a network error, 408, 429 or 5xx; other 4xx answers fail at once, since retrying won't help. A retried part restarts from zero. A whole single-PUT upload is not retried.
+- **One file at a time.** Files from one pick or drop upload in sequence; each multipart file already has 3 parts in flight.
+- **Upload panel.** Finished rows disappear after 3 s; failed rows stay with the error (also shown in the banner) until dismissed. The listing refreshes after each upload if you're still in that folder; this resets "Load more" to the first page.
+- **Overwrite prompt.** On 409, a native `confirm()` asks `"<name>" already exists. Replace existing file?` and retries with `overwrite`. New folder and delete use native `prompt()` / `confirm()` too, which are keyboard accessible and need no extra markup.
+- **Folder delete count.** There is no count endpoint, so the page walks the listing API (BFS, following cursors) and counts files plus subfolders, stopping at 5,000 ("More than 5,000 items"). Expired files are not counted but are deleted.
+- **`tmp/` is always shown at the root**, with its "Temporary (auto-deletes after 30 days)" label, even before it exists. That virtual row has no Delete action. Inside `tmp/` a note says files are removed after 30 days whatever the Expires setting.
+- **Downloads.** The file name and the Download action both link to `/api/file/{key}` with `download`; the Worker's `attachment` disposition does the rest. No inline previews (out of scope).
+- **Narrow screens** (≤ 640 px) show name, size and a ⋯ menu (`<details>`), as the spec asks. Uploaded/Expires columns and inline actions are hidden. One menu is open at a time; Escape or clicking elsewhere closes it.
+- **Drag and drop** accepts files only. A dropped folder is skipped with a message. Drops outside the list are swallowed so the browser doesn't navigate away from the page.
+- **`_headers`** applies the CSP and `Referrer-Policy` to `/*`, i.e. all static assets, a superset of "index.html". The page uses no inline scripts or styles (`style-src 'self'`). The favicon is a `data:` URL so browsers don't request `/favicon.ico` and get a 404.
+- **Deploy order.** README suggests a first deploy without `routes` so Access can be enabled before the hostname goes live.
