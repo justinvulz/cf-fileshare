@@ -4,7 +4,7 @@ Choices made where SPEC.md was silent or out of date, newest milestone last.
 
 ## Owner action required
 
-- **Custom domain.** The spec shipped the placeholder `files.example.com`; `wrangler.jsonc` now routes to the real custom domain. Enable Cloudflare Access on the Worker before deploying with this route.
+- **Custom domain.** `wrangler.jsonc` is not committed, so the real hostname stays out of the repo. Copy `wrangler.example.jsonc` to `wrangler.jsonc` and replace the placeholder `files.example.com` with your hostname. Tests read the template, so they run on a fresh clone. Enable Cloudflare Access on the Worker before deploying with a public route.
 
 ## Milestone 1 — Scaffold
 

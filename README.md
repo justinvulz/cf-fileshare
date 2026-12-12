@@ -14,6 +14,7 @@ Requires Node.js 22 or newer. On Nix, `nix develop` (or direnv with the included
 
 ```bash
 npm ci
+cp wrangler.example.jsonc wrangler.jsonc   # local config; gitignored
 ```
 
 There are no runtime dependencies; everything in `package.json` is development tooling (Wrangler, TypeScript, Vitest).
@@ -47,7 +48,7 @@ npm run typecheck    # Worker (src/), tests (test/) and browser code (public/)
 You need a Cloudflare account with R2 enabled and a domain (zone) on Cloudflare for the hostname you want to use.
 
 1. **Sign in:** `npx wrangler login`
-2. **Pick the hostname:** in `wrangler.jsonc`, replace the placeholder `files.example.com` in `routes` with your own hostname, e.g. `files.yourdomain.com`. Wrangler creates the DNS record for it on deploy.
+2. **Pick the hostname:** `cp wrangler.example.jsonc wrangler.jsonc`, then in `wrangler.jsonc` replace the placeholder `files.example.com` in `routes` with your own hostname, e.g. `files.yourdomain.com`. Wrangler creates the DNS record for it on deploy. `wrangler.jsonc` is gitignored so your hostname stays out of the repo.
 3. **Create the bucket:**
    ```bash
    npx wrangler r2 bucket create fileshare

@@ -170,3 +170,6 @@ dist
 # nix / direnv
 .direnv/
 result
+
+# local Cloudflare config (copy from wrangler.example.jsonc)
+wrangler.jsonc
